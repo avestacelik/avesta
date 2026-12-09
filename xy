@@ -1,0 +1,79 @@
+import matplotlib.pyplot as plt
+import pandas as pd
+
+# 1. Veri setini yükle
+df = pd.read_csv(
+    "share-of-the-population-with-access-to-electricity.csv",
+    skiprows=1,
+    names=["Gebiet", "Code", "Jahr", "Stromzugang"],
+)
+
+# Temel veri tipleri ve aralık kontrolü
+print("Yıl aralığı:", df["Jahr"].min(), "-", df["Jahr"].max())
+print("Eksik değerler:\n", df.isna().sum())
+
+# 2. Ülke olmayan grupları / bölgeleri ayıkla
+# ISO-3 ülke kodları genellikle 3 harflidir; OWID_ ile başlayanlar veya Code'u olmayanlar grup/bölge olabilir.
+non_country_groups = {
+    "World",
+    "High-income countries",
+    "Upper-middle-income countries",
+    "Lower-middle-income countries",
+    "Low-income countries",
+    "European Union (27)",
+    "Channel Islands",
+    "Kosovo",  # İstersen ülke listesinde tutabilir veya OWID koduna göre değerlendirebilirsin
+}
+
+df_countries = df[
+    df["Code"].notna()
+    & (~df["Code"].str.startswith("OWID", na=False))
+    & (~df["Gebiet"].isin(non_country_groups))
+].copy()
+
+print("Filtrelenmiş ülke/alan sayısı:", df_countries["Gebiet"].nunique())
+
+# 3. 2024 yılında stromzugang oranı < 50% olan ülkeler
+df_2024 = df_countries[df_countries["Jahr"] == 2024].copy()
+under_50_2024 = df_2024[df_2024["Stromzugang"] < 50].sort_values(
+    "Stromzugang"
+)
+
+print(
+    f"\n2024 yılında %50'nin altında stromzugang oranına sahip ülke sayısı:"
+    f" {len(under_50_2024)}"
+)
+print(under_50_2024[["Gebiet", "Code", "Stromzugang"]].to_string(index=False))
+
+# 4. 1990'dan 2024'e değişim (yüzde puan cinsinden)
+df_1990 = df_countries[df_countries["Jahr"] == 1990][
+    ["Gebiet", "Stromzugang"]
+].rename(columns={"Stromzugang": "Stromzugang_1990"})
+df_2024_sub = df_countries[df_countries["Jahr"] == 2024][
+    ["Gebiet", "Code", "Stromzugang"]
+].rename(columns={"Stromzugang": "Stromzugang_2024"})
+
+vergleich = pd.merge(df_2024_sub, df_1990, on="Gebiet", how="left")
+vergleich["Veraenderung_pp"] = (
+    vergleich["Stromzugang_2024"] - vergleich["Stromzugang_1990"]
+)
+
+under_50_vergleich = vergleich[vergleich["Stromzugang_2024"] < 50].sort_values(
+    "Stromzugang_2024"
+)
+print("\n1990 vs. 2024 karşılaştırması (< 50% in 2024):")
+print(under_50_vergleich.to_string(index=False))
+
+# 5. Görselleştirme (2024 oranları)
+plt.figure(figsize=(10, max(5, len(under_50_vergleich) * 0.35)))
+plt.barh(
+    under_50_vergleich["Gebiet"], under_50_vergleich["Stromzugang_2024"]
+)
+plt.axvline(50, linestyle="--", linewidth=1, label="50% Grenzwert")
+plt.xlabel("Anteil der Bevölkerung mit Stromzugang (%)")
+plt.ylabel("Land")
+plt.title("Länder mit weniger als 50 % Stromzugang im Jahr 2024")
+plt.gca().invert_yaxis()
+plt.legend()
+plt.tight_layout()
+plt.show()
